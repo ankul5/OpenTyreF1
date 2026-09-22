@@ -1050,6 +1050,7 @@ def ers_call(db: OrmSession, race_id: str, driver_id: str, lap: int) -> dict:
             facts=[],
             sampleSize=0, source="modelled",
             actual={},
+            extra={"harvestPct": 0.0, "deployPct": 0.0, "balance": 0.0},
         )
 
     # Derive harvest / deploy intervals from the raw telemetry samples.

@@ -97,6 +97,7 @@ export const actualStyles = StyleSheet.create({
   value: {
     fontFamily: OpenTyreF1Theme.fonts.bodySemiBold, fontSize: 13,
     color: OpenTyreF1Theme.colors.textPrimary,
+    flexShrink: 1,
   },
 });
 

@@ -71,9 +71,9 @@ export function LapScrubber() {
   const clampLap = (n: number) => Math.max(1, Math.min(raceLaps || 1, Math.round(n)));
 
   const onScrub = (evt: GestureResponderEvent) => {
-    if (!barWidth || !raceLaps) return;
+    if (!barWidth || !raceLaps || raceLaps <= 1) return;
     const x = evt.nativeEvent.locationX;
-    setLap(clampLap((x / barWidth) * raceLaps));
+    setLap(clampLap(1 + (x / barWidth) * (raceLaps - 1)));
   };
 
   if (recentRaces.isError || options.isError) {
@@ -133,20 +133,20 @@ export function LapScrubber() {
             style={styles.track}
           >
             {events.map((e, i) => {
-              if (!raceLaps) return null;
-              const from = ((e.deployedLap - 1) / raceLaps) * 100;
-              const to = ((((e.clearedLap ?? e.deployedLap)) ) / raceLaps) * 100;
+              if (!raceLaps || raceLaps <= 1) return null;
+              const from = ((e.deployedLap - 1) / (raceLaps - 1)) * 100;
+              const to = (((e.clearedLap ?? e.deployedLap) - 1) / (raceLaps - 1)) * 100;
               return (
                 <View
                   key={i}
                   style={[
                     styles.eventBand,
-                    { left: `${from}%`, width: `${Math.max(to - from, 0.8)}%`, backgroundColor: EVENT_COLOUR[e.type] ?? OpenTyreF1Theme.colors.textTertiary },
+                    { left: `${from}%`, width: `${Math.max(to - from, 1.5)}%`, backgroundColor: EVENT_COLOUR[e.type] ?? OpenTyreF1Theme.colors.textTertiary },
                   ]}
                 />
               );
             })}
-            <View style={[styles.cursor, { left: `${raceLaps ? ((lap - 1) / raceLaps) * 100 : 0}%` }]} />
+            <View style={[styles.cursor, { left: `${raceLaps > 1 ? ((lap - 1) / (raceLaps - 1)) * 100 : 0}%`, marginLeft: -1.5 }]} />
           </Pressable>
 
           <View style={styles.stepperRow}>

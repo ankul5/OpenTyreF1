@@ -65,12 +65,6 @@ const TYPES: PitwallType[] = [
     title: 'Risk Analysis',
     description: 'Probability of the current strategy succeeding or failing',
   },
-  {
-    href: '/strategy/ers',
-    icon: 'flash-outline',
-    title: 'ERS Management',
-    description: 'Harvest/deploy balance estimated from telemetry (modelled, not measured)',
-  },
 ];
 
 export default function StrategyScreen() {
