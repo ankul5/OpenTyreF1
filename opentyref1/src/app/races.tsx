@@ -1,33 +1,42 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
-import { fetchRaces } from '../services/api';
+import { fetchRaces, fetchRaceSeasons } from '../services/api';
 import { OpenTyreF1Theme } from '../constants/theme';
 import { Hairline } from '../components/hairline';
 import { DriverListSkeleton } from '../components/skeleton';
+
+// Every race, unpaginated — /api/races' default limit (60) is exactly one
+// season's worth of laps' rows short of covering 2023 onward, let alone the
+// full 2002+ archive, so a season filter built off that page would silently
+// hide whichever years didn't survive the cutoff.
+const PAGE_LIMIT = 200;
 
 export default function RacesScreen() {
   const router = useRouter();
   const [search, setSearch] = useState('');
   const [season, setSeason] = useState<number | undefined>(undefined);
+  const today = new Date().toISOString().slice(0, 10);
 
   const racesQuery = useQuery({
     queryKey: ['races', season, search],
-    queryFn: () => fetchRaces({ season, search: search.trim() || undefined }),
+    queryFn: () => fetchRaces({ season, search: search.trim() || undefined, limit: PAGE_LIMIT }),
     placeholderData: keepPreviousData,
   });
 
-  const races = racesQuery.data?.items ?? [];
+  // Every season the archive has, independent of the races page's pagination
+  // — this is what makes 2002-2022 reachable from the chip row at all.
+  const seasonsQuery = useQuery({
+    queryKey: ['races', 'seasons'],
+    queryFn: fetchRaceSeasons,
+    staleTime: 60 * 60 * 1000,
+  });
 
-  // Seasons present in the results, so the filter never offers an empty year.
-  const seasons = useMemo(() => {
-    const set = new Set<number>();
-    races.forEach((r) => set.add(r.season));
-    return [...set].sort((a, b) => b - a);
-  }, [races]);
+  const races = racesQuery.data?.items ?? [];
+  const seasons = seasonsQuery.data?.items ?? [];
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -68,13 +77,15 @@ export default function RacesScreen() {
           >
             <Text style={[styles.chipText, season === undefined && styles.chipTextActive]}>All</Text>
           </TouchableOpacity>
-          {seasons.map((y) => (
+          {seasons.map((s) => (
             <TouchableOpacity
-              key={y}
-              onPress={() => setSeason(y)}
-              style={[styles.chip, season === y && styles.chipActive]}
+              key={s.season}
+              onPress={() => setSeason(s.season)}
+              style={[styles.chip, season === s.season && styles.chipActive]}
             >
-              <Text style={[styles.chipText, season === y && styles.chipTextActive]}>{y}</Text>
+              <Text style={[styles.chipText, season === s.season && styles.chipTextActive]}>
+                {s.season}
+              </Text>
             </TouchableOpacity>
           ))}
         </ScrollView>
@@ -86,9 +97,6 @@ export default function RacesScreen() {
         ) : races.length === 0 ? (
           <View style={styles.stateBox}>
             <Text style={styles.stateText}>No races found.</Text>
-            <Text style={styles.stateHint}>
-              Replayable races come from OpenF1, which covers 2023 onward.
-            </Text>
           </View>
         ) : (
           races.map((race, i) => (
@@ -97,7 +105,11 @@ export default function RacesScreen() {
                 style={styles.raceRow}
                 activeOpacity={0.6}
                 onPress={() =>
-                  router.push({ pathname: '/race/[raceId]', params: { raceId: race.raceId } })
+                  router.push(
+                    race.replayable
+                      ? { pathname: '/race/[raceId]', params: { raceId: race.raceId } }
+                      : { pathname: '/race/results/[raceId]', params: { raceId: race.raceId } }
+                  )
                 }
               >
                 <Text style={styles.round}>R{race.round}</Text>
@@ -109,6 +121,23 @@ export default function RacesScreen() {
                     {race.season} · {race.circuitName ?? ''}
                   </Text>
                 </View>
+                {!race.replayable && (
+                  <View
+                    style={[
+                      styles.resultsOnlyBadge,
+                      race.date && race.date >= today && styles.upcomingBadge,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.resultsOnlyText,
+                        race.date && race.date >= today && styles.upcomingText,
+                      ]}
+                    >
+                      {race.date && race.date >= today ? 'UPCOMING' : 'RESULTS ONLY'}
+                    </Text>
+                  </View>
+                )}
                 <Ionicons
                   name="chevron-forward"
                   size={16}
@@ -195,6 +224,26 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: OpenTyreF1Theme.colors.textTertiary,
     marginTop: 2,
+  },
+  resultsOnlyBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: OpenTyreF1Theme.borderRadius.full,
+    backgroundColor: OpenTyreF1Theme.colors.surfaceRaised,
+  },
+  resultsOnlyText: {
+    fontFamily: OpenTyreF1Theme.fonts.monoBold,
+    fontSize: 9,
+    letterSpacing: 0.4,
+    color: OpenTyreF1Theme.colors.textTertiary,
+  },
+  upcomingBadge: {
+    backgroundColor: 'rgba(201, 162, 39, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(201, 162, 39, 0.25)',
+  },
+  upcomingText: {
+    color: OpenTyreF1Theme.colors.highlight,
   },
   stateBox: { alignItems: 'center', gap: 6, paddingVertical: 40 },
   stateText: {

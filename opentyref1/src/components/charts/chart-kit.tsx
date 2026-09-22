@@ -12,6 +12,10 @@ export const COMPOUND: Record<string, { color: string; letter: string; label: st
   HARD: { color: OpenTyreF1Theme.colors.tyreHard, letter: 'H', label: 'Hard' },
   INTERMEDIATE: { color: OpenTyreF1Theme.colors.tyreIntermediate, letter: 'I', label: 'Inter' },
   WET: { color: OpenTyreF1Theme.colors.tyreWet, letter: 'W', label: 'Wet' },
+  // Retired ahead of 2019 — still present in 2018 lap data (Phase 6 backfill).
+  SUPERSOFT: { color: OpenTyreF1Theme.colors.tyreSuperSoft, letter: 'SS', label: 'Supersoft' },
+  ULTRASOFT: { color: OpenTyreF1Theme.colors.tyreUltraSoft, letter: 'US', label: 'Ultrasoft' },
+  HYPERSOFT: { color: OpenTyreF1Theme.colors.tyreHyperSoft, letter: 'HS', label: 'Hypersoft' },
 };
 
 export function compoundOf(name?: string | null) {

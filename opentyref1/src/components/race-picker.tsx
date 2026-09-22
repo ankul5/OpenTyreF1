@@ -22,11 +22,13 @@ export function RacePicker({
   onClose,
   onSelect,
   selectedRaceId,
+  replayableOnly = false,
 }: {
   visible: boolean;
   onClose: () => void;
   onSelect: (race: RaceListItem) => void;
   selectedRaceId?: string | null;
+  replayableOnly?: boolean;
 }) {
   const [search, setSearch] = useState('');
 
@@ -37,7 +39,8 @@ export function RacePicker({
     enabled: visible,
   });
 
-  const races = racesQuery.data?.items ?? [];
+  const allRaces = racesQuery.data?.items ?? [];
+  const races = replayableOnly ? allRaces.filter((r) => r.replayable) : allRaces;
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} transparent={false}>

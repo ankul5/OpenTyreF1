@@ -2,13 +2,14 @@ from collections import defaultdict
 from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func
+from sqlalchemy import and_, func
 from sqlalchemy.orm import Session as OrmSession
 
 from app.database import get_db
 from app.models.models import (
     Race, Session, SessionLap, SessionStint, SessionResult,
     PitStop, RaceControlMessage, SessionWeather, Overtake, Result,
+    Driver, Constructor,
 )
 from app.services.presentation import driver_lookup as _driver_lookup, driver_meta_by_id as _driver_meta_by_id, TEAM_FALLBACK
 from app.services.lap_filters import race_session_key, clean_laps, median_clean_lap
@@ -30,13 +31,19 @@ def list_races(
     season: int | None = Query(None),
     search: str | None = Query(None),
     limit: int = Query(60, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     db: OrmSession = Depends(get_db),
 ):
-    """Races that have ingested lap data, i.e. those that can actually be replayed."""
-    q = (
-        db.query(Race, Session)
-        .join(Session, Session.race_id == Race.race_id)
-        .filter(Session.session_name == "Race")
+    """Every race, not just OpenF1-ingested ones — outer join, so 2002-2022
+    (Jolpica results only, no OpenF1 session) still come back rather than
+    silently disappearing. `replayable` tells the client whether to open the
+    full Replay/Strategy/Telemetry/Pace/Analysis screen or the results-only
+    fallback: it requires both a Race session *and* ingested laps, since a
+    scheduled-but-not-yet-run session (a skeleton row with a real date_start
+    and zero laps) has a session but nothing to replay.
+    """
+    q = db.query(Race, Session).outerjoin(
+        Session, and_(Session.race_id == Race.race_id, Session.session_name == "Race")
     )
     if season is not None:
         q = q.filter(Race.season_year == season)
@@ -44,7 +51,23 @@ def list_races(
         term = f"%{search.strip().lower()}%"
         q = q.filter(func.lower(Race.race_name).like(term) | func.lower(Race.circuit_name).like(term))
 
-    rows = q.order_by(Race.season_year.desc(), Race.round.desc()).limit(limit).all()
+    rows = (
+        q.order_by(Race.season_year.desc(), Race.round.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+
+    session_keys = [session.session_key for _, session in rows if session]
+    laps_by_key = set()
+    if session_keys:
+        laps_by_key = {
+            sk
+            for (sk,) in db.query(SessionLap.session_key.distinct())
+            .filter(SessionLap.session_key.in_(session_keys))
+            .all()
+        }
+
     return {
         "items": [
             {
@@ -54,9 +77,46 @@ def list_races(
                 "raceName": race.race_name,
                 "circuitName": race.circuit_name,
                 "date": race.date,
-                "sessionKey": session.session_key,
+                "sessionKey": session.session_key if session else None,
+                "replayable": bool(session and session.session_key in laps_by_key),
             }
             for race, session in rows
+        ]
+    }
+
+
+@router.get("/seasons")
+def list_seasons(db: OrmSession = Depends(get_db)):
+    """Every season with its race count and whether it's replayable, so the
+    Races screen's season-chip filter can offer every year regardless of
+    `/races`' pagination — a filter built from a paginated page can only ever
+    offer whichever seasons happened to survive the cutoff.
+
+    Declared above /{race_id}/... so the literal path "seasons" can never be
+    swallowed by the race_id path parameter (same reasoning as /upcoming).
+    """
+    counts = dict(
+        db.query(Race.season_year, func.count(Race.race_id))
+        .group_by(Race.season_year)
+        .all()
+    )
+    replayable_years = {
+        year
+        for (year,) in db.query(Race.season_year)
+        .join(Session, Session.race_id == Race.race_id)
+        .filter(Session.session_name == "Race")
+        .filter(
+            db.query(SessionLap.session_key)
+            .filter(SessionLap.session_key == Session.session_key)
+            .exists()
+        )
+        .distinct()
+        .all()
+    }
+    return {
+        "items": [
+            {"season": year, "raceCount": count, "replayable": year in replayable_years}
+            for year, count in sorted(counts.items(), reverse=True)
         ]
     }
 
@@ -103,6 +163,60 @@ def upcoming_races(
             "isThisWeekend": race_date in (upcoming_saturday, upcoming_sunday),
         })
     return {"items": items}
+
+
+@router.get("/{race_id}/results")
+def race_results(race_id: str, db: OrmSession = Depends(get_db)):
+    """Classification from Jolpica's `results` table — works for every race
+    back to 2002, including the ones with no OpenF1 session at all. This is
+    the fallback detail view for a `replayable: false` race from /races.
+    """
+    race = db.query(Race).filter(Race.race_id == race_id).first()
+    if not race:
+        raise HTTPException(status_code=404, detail=f"No race '{race_id}'")
+
+    rows = (
+        db.query(Result, Driver, Constructor)
+        .join(Driver, Driver.driver_id == Result.driver_id)
+        .join(Constructor, Constructor.constructor_id == Result.constructor_id)
+        .filter(Result.race_id == race_id)
+        .order_by(Result.position.is_(None), Result.position)
+        .all()
+    )
+    if not rows:
+        return {
+            "raceId": race_id,
+            "raceName": race.race_name,
+            "circuitName": race.circuit_name,
+            "season": race.season_year,
+            "date": race.date,
+            "classification": [],
+            "upcoming": bool(race.date and race.date >= date.today().isoformat()),
+        }
+
+    return {
+        "raceId": race_id,
+        "raceName": race.race_name,
+        "circuitName": race.circuit_name,
+        "season": race.season_year,
+        "date": race.date,
+        "classification": [
+            {
+                "position": r.position,
+                "driverId": r.driver_id,
+                "code": d.code,
+                "name": f"{d.given_name} {d.family_name}",
+                "team": c.name,
+                "teamColour": TEAM_FALLBACK,
+                "grid": r.grid,
+                "laps": r.laps,
+                "points": r.points,
+                "status": r.status,
+                "qualifyingPosition": r.qualifying_position,
+            }
+            for r, d, c in rows
+        ],
+    }
 
 
 @router.get("/{race_id}/replay")

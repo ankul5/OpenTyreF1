@@ -23,6 +23,9 @@ class QueryContext(BaseModel):
 
     raceId: str | None = None
     driverId: str | None = None
+    lap: int | None = Field(
+        None, description="Current lap on the pitwall scrubber, so strategy questions don't need to repeat it."
+    )
     stints: list[dict] | None = Field(
         None, description="The stint plan currently on the Strategy tab, so it can be explained."
     )
@@ -54,6 +57,15 @@ def capabilities():
             {"label": "Pit stops", "question": "Who had the fastest pit stop?", "needs": "race"},
             {"label": "How it works", "question": "How does the model work and how accurate is it?",
              "needs": None},
+            # Pitwall quick-prompts — these need race + driver + lap in context
+            {"label": "SC call", "question": "Should I pit under the safety car?",
+             "needs": "pitwall"},
+            {"label": "Attack?", "question": "Should I attack the car ahead?",
+             "needs": "pitwall"},
+            {"label": "Finish prediction", "question": "Where will I finish from this lap?",
+             "needs": "pitwall"},
+            {"label": "Risk level", "question": "What is my risk of retiring from here?",
+             "needs": "pitwall"},
         ],
     }
 

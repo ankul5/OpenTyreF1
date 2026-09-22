@@ -116,3 +116,14 @@ def outcome(race_id: str, driver_id: str, lap: int = Query(..., ge=1), db: OrmSe
 @router.get("/risk/{race_id}")
 def risk(race_id: str, driver_id: str, lap: int = Query(..., ge=1), db: OrmSession = Depends(get_db)):
     return pitwall.risk_call(db, race_id, driver_id, lap)
+
+
+@router.get("/ers/{race_id}")
+def ers(race_id: str, driver_id: str, lap: int = Query(..., ge=1), db: OrmSession = Depends(get_db)):
+    """ERS harvest/deploy balance, estimated from car_data telemetry.
+
+    Uses speed / throttle / brake signals as a proxy — OpenF1's free tier
+    has no actual energy-store data. Every verdict is prefixed
+    'MODELLED ESTIMATE' to make that explicit.
+    """
+    return pitwall.ers_call(db, race_id, driver_id, lap)

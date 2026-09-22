@@ -30,6 +30,7 @@ import { OpenTyreF1Theme } from '../../constants/theme';
 import { Hairline } from '../../components/hairline';
 import { MenuButton } from '../../components/menu-button';
 import { useStrategyDraft } from '../../context/strategy-context';
+import { usePitwallSelection } from '../../context/pitwall-context';
 
 interface Message {
   id: string;
@@ -70,6 +71,9 @@ const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export default function AssistantScreen() {
   const { draft, pendingQuestion, clearPendingQuestion } = useStrategyDraft();
+  // Mirror the pitwall scrubber's current selection so the assistant can
+  // answer "should I attack?" without the user having to repeat the lap.
+  const pitwallCtx = usePitwallSelection();
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [pending, setPending] = useState(false);
@@ -112,9 +116,13 @@ export default function AssistantScreen() {
         // floor never adds to a genuinely slow answer — only to a fast one.
         const [answer] = await Promise.all([
           askAssistant(trimmed, {
-            raceId: draft?.raceId,
-            driverId: draft?.driverId,
+            // Strategy-planner context (stint plan, race, driver)
+            raceId: draft?.raceId ?? pitwallCtx.raceId ?? undefined,
+            driverId: draft?.driverId ?? pitwallCtx.driverId ?? undefined,
             stints: draft?.stints,
+            // Pitwall scrubber context — lets questions like "should I attack?"
+            // resolve without the user repeating "on lap N".
+            lap: pitwallCtx.lap > 0 ? pitwallCtx.lap : undefined,
           }) as Promise<AssistantAnswer>,
           delay(MIN_THINKING_MS),
         ]);
@@ -147,7 +155,7 @@ export default function AssistantScreen() {
         requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
       }
     },
-    [draft, pending, reducedMotion],
+    [draft, pitwallCtx, pending, reducedMotion],
   );
 
   // A question handed over from the Strategy tab's "Ask about this strategy"
@@ -162,7 +170,8 @@ export default function AssistantScreen() {
   // and then answered with "I need a race first".
   const prompts = (capabilities.data?.quickPrompts ?? []).filter((p) => {
     if (p.needs === 'stints') return !!draft?.stints?.length;
-    if (p.needs === 'race') return !!draft?.raceId;
+    if (p.needs === 'race') return !!(draft?.raceId ?? pitwallCtx.raceId);
+    if (p.needs === 'pitwall') return !!(pitwallCtx.raceId && pitwallCtx.driverId && pitwallCtx.lap > 0);
     return true;
   });
 

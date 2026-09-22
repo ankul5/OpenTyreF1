@@ -35,7 +35,8 @@ export function LapScrubber() {
     staleTime: 1000 * 60 * 30,
     enabled: !raceId,
   });
-  const effectiveRaceId = raceId ?? recentRaces.data?.items[0]?.raceId ?? null;
+  const firstReplayable = recentRaces.data?.items.find((r) => r.replayable);
+  const effectiveRaceId = raceId ?? firstReplayable?.raceId ?? null;
 
   const options = useQuery({
     queryKey: ['strategyOptions', effectiveRaceId],
@@ -173,6 +174,7 @@ export function LapScrubber() {
         visible={pickerOpen}
         onClose={() => setPickerOpen(false)}
         selectedRaceId={effectiveRaceId}
+        replayableOnly={true}
         onSelect={(r: RaceListItem) => {
           setRace(r.raceId, `${r.season} ${r.raceName}`, 0);
           setDriverId('');

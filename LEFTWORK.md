@@ -83,27 +83,66 @@ pre-2023 seasons), and 2018–2022 turned out to be backfillable via FastF1.
       call, not silently patched): the calendar gap itself, and a separate
       naming oddity spotted in the same table — round 16 is stored as
       "Bahrain Grand Prix in Malaysia" at Sepang (which is in Malaysia).
-- [ ] **Phase 3 — `GET /api/live/feed`.** One endpoint, three slots (featured /
-      last completed / upcoming), a real session state machine
+- [x] **Phase 3 — `GET /api/live/feed`.** Done. One endpoint, three slots
+      (featured / last completed / upcoming), a real session state machine
       (scheduled → running → awaiting_data → completed), reusing
       `session_live()`/`session_track()`/`upcoming_races()` rather than
-      duplicating them.
-- [ ] **Phase 4 — Live tab UI.** Countdown hero when a race is scheduled today,
-      starting grid + track dossier while it's running (free tier has nothing
-      live — that's an OpenF1 paywall, not something to route around), full
-      result once it lands, last-completed + upcoming stacked below.
-- [ ] **Phase 5 — All 24 seasons reachable.** Fix the `limit=60` pagination bug
-      hiding 2023 (2026+2025+2024 laps sum to exactly 60 — not a coincidence,
-      a cutoff). Add `GET /api/races/seasons` and outer-join pre-2023 races in
-      as `RESULTS ONLY` rows with a results-table detail view, since OpenF1 has
-      no timing data before 2023 by nature of the source (Jolpica is a results
-      database; OpenF1 records F1's live timing feed, only captured from 2023).
-- [ ] **Phase 6 — FastF1 backfill, 2018–2022 laps.** Confirmed live: laps + tyre
-      compounds available from 2018 (telemetry only from 2019, stays on-demand,
-      never bulk-stored). ~103 races, ~5s/race. Also fixes `fetch_fastf1.py`
-      fabricating Race rows instead of linking to real ones, and adds the
-      retired SUPERSOFT/ULTRASOFT/HYPERSOFT compounds to the tyre-badge map so
-      they don't collide on the same letter as SOFT/HARD.
+      duplicating them. `backend/app/routers/live.py` +
+      `backend/app/services/live_feed.py`. Verified live against the local
+      DB: `state machine` correctly falls through to `lastCompleted` (Madrid
+      2026_14) when nothing is within the ±2d/+7d featured window.
+- [x] **Phase 4 — Live tab UI.** Done. Countdown hero when a race is scheduled
+      today (`countdown-hero.tsx`), starting grid + track dossier while it's
+      running (`starting-grid.tsx`; free tier has nothing live — that's an
+      OpenF1 paywall, not something to route around), full result once it
+      lands, last-completed + upcoming stacked below. `live.tsx` rewired to
+      `fetchLiveFeed()`. Frontend type-checks clean (expo router types
+      regenerated to pick up the new routes).
+- [x] **Phase 5 — All 24 seasons reachable.** Done, backend + frontend. Fixed
+      the `limit=60` pagination bug hiding 2023 (2026+2025+2024 laps sum to
+      exactly 60 — not a coincidence, a cutoff); added `GET /api/races/seasons`
+      and outer-joined pre-2023 races in as `replayable: false` rows. Verified
+      live: 25 seasons returned (2002-2026), 107 pre-2023 races correctly
+      flagged non-replayable out of 200 returned at the new page size.
+      Frontend: `races.tsx` now sources its season-chip filter from
+      `/api/races/seasons` instead of the paginated page (so 2002-2022 are
+      selectable at all), shows a `RESULTS ONLY` badge on non-replayable rows,
+      and routes them to a new `race/results/[raceId].tsx` screen (Jolpica
+      classification table) instead of the full Replay/Strategy/Telemetry
+      screen, which needs lap data these races don't have.
+- [ ] **Phase 6 — FastF1 backfill, 2018–2022 laps.** In progress: 55/102 races
+      backfilled (2018: 20/21, 2019: 21/21, 2020: 14/17). 2021 and 2022 not
+      started yet, and 2020's last 3 races are also outstanding — all 47
+      blocked on FastF1's own client-side courtesy rate limit (500 calls/h to
+      the upstream APIs it depends on; not something to bypass by restarting
+      the process, since the limit exists to protect a free third-party
+      service — see the comment block at the top of `fastf1/req.py`). Resume
+      with `DATABASE_URL="sqlite:///./opentyref1.db" python -m
+      app.ingestion.fetch_fastf1 --all` roughly an hour after the last run —
+      it's idempotent, so it picks up exactly where it left off. One race,
+      `2018_14` (Italian GP), fails even after a cache clear with "Failed to
+      load timing data!" — a real gap in FastF1's own archive for that
+      session, not a bug on this end; leave it skipped.
+      Script rewrite (done): `fetch_fastf1.py` no longer fabricates a Race
+      row for an unmatched race_id or a placeholder Driver for an unmapped
+      code — both now skip with a logged reason. Also fixed a real FastF1
+      data quirk caught during testing: the `Compound` column stores a
+      missing value as the literal
+      string `"nan"`, not a real NaN, which `pd.isna()` alone misses and was
+      silently writing the string `"NAN"` into `tyre_compound` before the fix.
+      Added SUPERSOFT/ULTRASOFT/HYPERSOFT to the tyre-badge map (distinct
+      colours/letters, no collision with SOFT/HARD).
+      **Scope note:** laps are stored keyed by `race_id` only — there is no
+      OpenF1 session for these years (verified: Jolpica's and FastF1's round
+      numbers match exactly for all of 2018-2022, no gaps), so these races
+      stay `replayable: false` and keep showing the Phase 5 results-only
+      screen. Building full session/driver/results scaffolding to make
+      2018-2022 replayable in the existing Replay/Strategy/Telemetry UI would
+      need synthesizing `Session`/`SessionDriver`/`SessionResult`/
+      `SessionStint` rows too (team colours, grid, gap-to-leader, pit stops
+      and weather would still be permanently empty for these years even
+      then) — a materially bigger feature than this bullet scoped for, left
+      for an explicit decision rather than done unasked.
 
 ---
 

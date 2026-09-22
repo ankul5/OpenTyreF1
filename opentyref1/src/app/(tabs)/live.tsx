@@ -5,10 +5,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  fetchLatestSession,
+  fetchLiveFeed,
   fetchTrackMap,
   fetchRaceRecap,
-  fetchUpcomingRaces,
   fetchSessionTrack,
 } from '../../services/api';
 import { OpenTyreF1Theme } from '../../constants/theme';
@@ -21,6 +20,8 @@ import { RaceSummaryCard } from '../../components/race-summary-card';
 import { UpcomingRaces } from '../../components/upcoming-races';
 import { SegmentedControl, Segment } from '../../components/segmented-control';
 import { TrackPanel } from '../../components/track-panel';
+import { CountdownHero } from '../../components/countdown-hero';
+import { StartingGrid } from '../../components/starting-grid';
 
 type PanelKey = 'drivers' | 'track';
 
@@ -29,49 +30,60 @@ const PANELS: Segment<PanelKey>[] = [
   { key: 'track', label: 'Track', icon: 'map-outline' },
 ];
 
+const STATUS_LABEL: Record<string, string> = {
+  scheduled: 'UPCOMING',
+  running: 'RACE WEEKEND',
+  awaiting_data: 'AWAITING RESULTS',
+};
+
 export default function LiveScreen() {
   const router = useRouter();
   const [panel, setPanel] = useState<PanelKey>('drivers');
 
-  const sessionQuery = useQuery({
-    queryKey: ['session', 'latest'],
-    queryFn: fetchLatestSession,
+  const feedQuery = useQuery({
+    queryKey: ['live', 'feed'],
+    queryFn: fetchLiveFeed,
     refetchInterval: 60000,
   });
 
-  const session = sessionQuery.data;
+  const featured = feedQuery.data?.featured ?? null;
+  const lastCompleted = feedQuery.data?.lastCompleted ?? null;
+  const upcoming = feedQuery.data?.upcoming.items ?? [];
 
-  // Track map is a heavier on-demand call (it traces real telemetry), so it is
-  // deferred until the user actually opens the Track panel.
+  // featured is only ever scheduled/running/awaiting_data (the backend never
+  // features a completed session) — completed falls through to lastCompleted.
+  const showingCompleted = !featured && !!lastCompleted;
+
+  const weather = lastCompleted?.weather;
+
+  // Track dossier + map are only fetched separately for the completed
+  // fallback path — a running/awaiting_data featured session already carries
+  // its dossier embedded (`featured.track`), so there's nothing to fetch.
   const mapQuery = useQuery({
-    queryKey: ['trackMap', session?.sessionKey],
-    queryFn: () => fetchTrackMap(session!.sessionKey),
-    enabled: !!session?.sessionKey && panel === 'track',
+    queryKey: ['trackMap', lastCompleted?.sessionKey],
+    queryFn: () => fetchTrackMap(lastCompleted!.sessionKey),
+    enabled: showingCompleted && !!lastCompleted?.sessionKey && panel === 'track',
     retry: 0,
   });
 
   const trackQuery = useQuery({
-    queryKey: ['sessionTrack', session?.sessionKey],
-    queryFn: () => fetchSessionTrack(session!.sessionKey),
-    enabled: !!session?.sessionKey && panel === 'track',
+    queryKey: ['sessionTrack', lastCompleted?.sessionKey],
+    queryFn: () => fetchSessionTrack(lastCompleted!.sessionKey),
+    enabled: showingCompleted && !!lastCompleted?.sessionKey && panel === 'track',
     staleTime: 60 * 60 * 1000,
   });
-
-  const weather = session?.weather;
 
   // Summary card reuses the recap already built for the race-detail screen,
   // so the two never compute "podium"/"fastest lap" differently.
   const recapQuery = useQuery({
-    queryKey: ['recap', session?.raceId],
-    queryFn: () => fetchRaceRecap(session!.raceId!),
-    enabled: !!session?.raceId,
+    queryKey: ['recap', lastCompleted?.raceId],
+    queryFn: () => fetchRaceRecap(lastCompleted!.raceId!),
+    enabled: showingCompleted && !!lastCompleted?.raceId,
   });
 
-  const upcomingQuery = useQuery({
-    queryKey: ['races', 'upcoming'],
-    queryFn: () => fetchUpcomingRaces(5),
-    staleTime: 60 * 60 * 1000,
-  });
+  const isLoading = feedQuery.isLoading;
+  const isError = feedQuery.isError;
+  const hasNothing = !isLoading && !isError && !featured && !lastCompleted;
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -79,47 +91,94 @@ export default function LiveScreen() {
         <View style={styles.statusRow}>
           <MenuButton />
           <View style={styles.liveIndicator}>
-            <View style={[styles.liveDot, session?.mode !== 'live' && styles.liveDotReplay]} />
+            <View
+              style={[
+                styles.liveDot,
+                !(featured?.state === 'running' || (showingCompleted && lastCompleted?.mode === 'live')) &&
+                  styles.liveDotReplay,
+              ]}
+            />
             <Text style={styles.liveText}>
-              {session?.mode === 'live' ? 'LIVE' : 'LATEST RESULT'}
+              {featured
+                ? STATUS_LABEL[featured.state]
+                : lastCompleted?.mode === 'live'
+                ? 'LIVE'
+                : 'LATEST RESULT'}
             </Text>
           </View>
           <View style={{ flex: 1 }} />
-          {sessionQuery.isError && (
-            <Text style={styles.errorText}>Backend offline</Text>
-          )}
+          {feedQuery.isError && <Text style={styles.errorText}>Backend offline</Text>}
         </View>
 
-        {sessionQuery.isLoading ? (
+        {isLoading ? (
           <TimingTowerSkeleton rows={8} />
-        ) : sessionQuery.isError ? (
+        ) : isError ? (
           <View style={styles.stateBox}>
             <Ionicons name="cloud-offline-outline" size={24} color={OpenTyreF1Theme.colors.error} />
             <Text style={styles.stateText}>Can't reach the backend.</Text>
             <Text style={styles.stateHint}>Start the FastAPI server, then pull to retry.</Text>
-            <TouchableOpacity onPress={() => sessionQuery.refetch()} style={styles.retryButton}>
+            <TouchableOpacity onPress={() => feedQuery.refetch()} style={styles.retryButton}>
               <Text style={styles.retryText}>Retry</Text>
             </TouchableOpacity>
           </View>
-        ) : !session ? (
+        ) : hasNothing ? (
           <View style={styles.stateBox}>
             <Text style={styles.stateText}>No sessions ingested yet.</Text>
             <Text style={styles.stateHint}>
               Run: python -m app.ingestion.fetch_openf1 --all
             </Text>
           </View>
-        ) : (
+        ) : featured && featured.state === 'scheduled' ? (
+          <>
+            <CountdownHero
+              raceName={featured.raceName}
+              circuit={featured.circuit}
+              location={featured.location}
+              dateStart={featured.dateStart}
+            />
+            <UpcomingRaces races={upcoming} />
+          </>
+        ) : featured && (featured.state === 'running' || featured.state === 'awaiting_data') ? (
           <>
             <Text style={styles.raceTitle}>
-              {session.location}
+              {featured.raceName ?? featured.circuit}
               {'\n'}
-              {session.sessionName}
+              {featured.sessionName}
+            </Text>
+
+            <View style={styles.noticeBox}>
+              <Ionicons name="information-circle-outline" size={15} color={OpenTyreF1Theme.colors.textTertiary} />
+              <Text style={styles.noticeText}>
+                {featured.state === 'awaiting_data'
+                  ? "Session has finished — results aren't in yet."
+                  : "No live timing on the free tier — showing the starting grid."}
+              </Text>
+            </View>
+
+            {featured.startingGrid ? (
+              <StartingGrid grid={featured.startingGrid} />
+            ) : (
+              <Text style={styles.stateHint}>No starting grid available yet.</Text>
+            )}
+
+            {featured.track && (
+              <TrackPanel track={featured.track} map={undefined} mapLoading={false} />
+            )}
+
+            <UpcomingRaces races={upcoming} />
+          </>
+        ) : lastCompleted ? (
+          <>
+            <Text style={styles.raceTitle}>
+              {lastCompleted.location}
+              {'\n'}
+              {lastCompleted.sessionName}
             </Text>
 
             <View style={styles.metaRow}>
-              <Text style={styles.metaText}>{session.year}</Text>
+              <Text style={styles.metaText}>{lastCompleted.year}</Text>
               <Text style={styles.metaDivider}>·</Text>
-              <Text style={styles.metaText}>{session.totalLaps} laps</Text>
+              <Text style={styles.metaText}>{lastCompleted.totalLaps} laps</Text>
               {weather?.trackTemperature != null && (
                 <>
                   <Text style={styles.metaDivider}>·</Text>
@@ -135,7 +194,7 @@ export default function LiveScreen() {
             </View>
 
             {/* Free OpenF1 tier is historical-only; say so rather than implying live. */}
-            {session.mode !== 'live' && (
+            {lastCompleted.mode !== 'live' && (
               <View style={styles.noticeBox}>
                 <Ionicons name="information-circle-outline" size={15} color={OpenTyreF1Theme.colors.textTertiary} />
                 <Text style={styles.noticeText}>
@@ -144,12 +203,12 @@ export default function LiveScreen() {
               </View>
             )}
 
-            {session.raceId && (
+            {lastCompleted.raceId && (
               <TouchableOpacity
                 style={styles.replayCta}
                 activeOpacity={0.85}
                 onPress={() =>
-                  router.push({ pathname: '/race/[raceId]', params: { raceId: session.raceId! } })
+                  router.push({ pathname: '/race/[raceId]', params: { raceId: lastCompleted.raceId! } })
                 }
               >
                 <Ionicons name="play-circle" size={18} color={OpenTyreF1Theme.colors.onAccent} />
@@ -188,7 +247,7 @@ export default function LiveScreen() {
                 <Text style={[styles.towerHeaderCell, styles.colTyre]}>TYRE</Text>
               </View>
 
-              {session.leaderboard.map((row, i) => {
+              {lastCompleted.leaderboard.map((row, i) => {
                 const c = compoundOf(row.tyreCompound);
                 const retired = row.dnf || row.dns || row.dsq;
                 return (
@@ -218,16 +277,16 @@ export default function LiveScreen() {
                         </View>
                       </View>
                     </View>
-                    {i < session.leaderboard.length - 1 && <Hairline />}
+                    {i < lastCompleted.leaderboard.length - 1 && <Hairline />}
                   </View>
                 );
               })}
               </>
             )}
 
-            <UpcomingRaces races={upcomingQuery.data?.items ?? []} />
+            <UpcomingRaces races={upcoming} />
           </>
-        )}
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );

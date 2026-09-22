@@ -57,6 +57,11 @@ export const OpenTyreF1Theme = {
     tyreIntermediate: '#43B02A',
     tyreWet: '#0067AD',
     tyreUnknown: '#6B6B70',
+    // Retired 2018-era compounds (Pirelli's five-step naming, phased out
+    // after 2018) — distinct hues so they never collide with SOFT/HARD.
+    tyreSuperSoft: '#FF6A3D',
+    tyreUltraSoft: '#A259FF',
+    tyreHyperSoft: '#FF3FA4',
 
     // Chart chrome — recessive by design, so marks carry the meaning.
     gridLine: 'rgba(255,255,255,0.06)',

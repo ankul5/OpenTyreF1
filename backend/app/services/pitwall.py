@@ -30,8 +30,9 @@ from sqlalchemy.orm import Session as OrmSession
 from app.ml import predictor
 from app.ml.dataset import WeatherTrace
 from app.models.models import (
-    Overtake, PitStop, Race, Session, SessionLap, SessionResult, SessionStint,
+    Overtake, PitStop, Race, Session, SessionDriver, SessionLap, SessionResult, SessionStint,
 )
+from app.services import openf1_client
 from app.services.analysis import dirty_air_loss, gaps_by_lap
 from app.services.lap_filters import (
     clean_laps, flag_events, median_clean_lap, neutralisation_events,
@@ -963,4 +964,170 @@ def risk_call(db: OrmSession, race_id: str, driver_id: str, lap: int) -> dict:
         ],
         sampleSize=mc["nRuns"], source="modelled",
         actual={"position": actual},
+    )
+
+
+# ---------------------------------------------------------------------------
+# ERS proxy module (Phase 3)
+#
+# OpenF1's free tier provides speed, throttle (0-100) and brake (bool) via
+# car_data — it does NOT provide measured energy store levels or actual ERS
+# deployment/harvest values. This module derives a rough harvest/deploy trace
+# from those three signals as a proxy.
+#
+# The derivation is intentionally simple and honest:
+#   Harvest proxy  = braking intervals (brake=True, speed falling)
+#   Deploy proxy   = high-throttle + high-speed intervals (throttle>80, speed>200)
+#   Balance        = cumulative deploy − cumulative harvest, normalised to
+#                    a ±100 scale where 0 is "flat" for this lap.
+#
+# Every response carries a permanent "MODELLED ESTIMATE — NOT MEASURED" badge
+# in the verdict. This is the right boundary rather than routing around the
+# paywall by making up numbers without labelling them.
+# ---------------------------------------------------------------------------
+
+def ers_call(db: OrmSession, race_id: str, driver_id: str, lap: int) -> dict:
+    """ERS harvest/deploy balance for one driver at one lap, estimated from
+    car_data (speed / throttle / brake). Returns the standard _envelope.
+
+    Since OpenF1's free tier has no real energy data, every field carries
+    the 'MODELLED ESTIMATE' prefix — the module ships with that caveat baked
+    into the verdict rather than omitted.
+    """
+    session = resolve_session(db, race_id)
+    sk = session.session_key
+    meta = driver_meta_by_id(db, sk)
+    _driver_or_404(meta, driver_id)
+
+    # Resolve the driver's OpenF1 driver_number for the car_data call.
+    driver_meta = db.query(SessionDriver).filter(
+        SessionDriver.session_key == sk,
+        SessionDriver.driver_id == driver_id,
+    ).first()
+    if not driver_meta or driver_meta.driver_number is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No driver_number found for '{driver_id}' in this session.",
+        )
+    driver_number = driver_meta.driver_number
+
+    # Identify the lap's date window from session_laps.
+    lap_row = db.query(SessionLap).filter(
+        SessionLap.session_key == sk,
+        SessionLap.driver_id == driver_id,
+        SessionLap.lap_number == lap,
+    ).first()
+    if not lap_row:
+        raise HTTPException(status_code=404, detail=f"No lap {lap} for this driver in this race.")
+
+    # Fetch telemetry for this lap's window. date_start is the lap start;
+    # we use the next lap's date_start as the window end if available.
+    next_lap = db.query(SessionLap).filter(
+        SessionLap.session_key == sk,
+        SessionLap.driver_id == driver_id,
+        SessionLap.lap_number == lap + 1,
+    ).first()
+
+    date_gt = lap_row.date_start.isoformat() if lap_row.date_start else None
+    date_lt = next_lap.date_start.isoformat() if (next_lap and next_lap.date_start) else None
+
+    samples = openf1_client.car_data(
+        session_key=sk,
+        driver_number=driver_number,
+        date_gt=date_gt,
+        date_lt=date_lt,
+    )
+
+    if not samples:
+        return _envelope(
+            verdict="MODELLED ESTIMATE — NO TELEMETRY",
+            confidence=0.0, expectedGain=None,
+            reasoning=[
+                "No car_data samples were returned for this lap window. "
+                "The OpenF1 API may not have telemetry for this session, "
+                "or the session is behind the paid-tier access gate.",
+            ],
+            facts=[],
+            sampleSize=0, source="modelled",
+            actual={},
+        )
+
+    # Derive harvest / deploy intervals from the raw telemetry samples.
+    harvest_intervals = 0   # count of samples where braking & speed is falling
+    deploy_intervals = 0    # count of samples where high-throttle + high-speed
+    total_samples = len(samples)
+
+    prev_speed = None
+    for s in samples:
+        speed = s.get("speed") or 0
+        throttle = s.get("throttle") or 0
+        brake = bool(s.get("brake", False))
+        speed_falling = (prev_speed is not None) and (speed < prev_speed)
+
+        if brake and speed_falling:
+            harvest_intervals += 1
+        if throttle > 80 and speed > 200:
+            deploy_intervals += 1
+        prev_speed = speed
+
+    harvest_pct = round(harvest_intervals / total_samples * 100, 1) if total_samples else 0.0
+    deploy_pct = round(deploy_intervals / total_samples * 100, 1) if total_samples else 0.0
+    balance = round(deploy_pct - harvest_pct, 1)
+
+    # Compare against this driver's own median across the race laps we have.
+    own_laps = db.query(SessionLap).filter(
+        SessionLap.session_key == sk,
+        SessionLap.driver_id == driver_id,
+        SessionLap.lap_time_seconds.isnot(None),
+    ).all()
+    median_lap_count = len(own_laps)
+
+    if balance > 5:
+        verdict = "MODELLED ESTIMATE — DEPLOYING ABOVE NEUTRAL"
+        confidence = 0.3
+        reasoning_text = (
+            f"This lap's trace shows more high-throttle/high-speed running ({deploy_pct:.0f}% of samples) "
+            f"than braking-recovery ({harvest_pct:.0f}%). The ERS store is likely drawing down more than it recovers "
+            f"on this lap — typical on a lap with few slow corners or a DRS train."
+        )
+    elif balance < -5:
+        verdict = "MODELLED ESTIMATE — HARVESTING ABOVE NEUTRAL"
+        confidence = 0.3
+        reasoning_text = (
+            f"Braking-recovery intervals ({harvest_pct:.0f}% of samples) outweigh high-throttle/high-speed running "
+            f"({deploy_pct:.0f}%). The proxy suggests the store is net-gaining on this lap — "
+            "common on circuits with long straights broken by hard braking zones."
+        )
+    else:
+        verdict = "MODELLED ESTIMATE — BALANCED"
+        confidence = 0.25
+        reasoning_text = (
+            f"Harvest ({harvest_pct:.0f}%) and deploy ({deploy_pct:.0f}%) intervals are close to equal "
+            f"on this lap — the ERS store is roughly neutral across it."
+        )
+
+    reasoning = [
+        reasoning_text,
+        f"Derived from {total_samples} car_data samples for this lap window "
+        f"(speed / throttle / brake only — no measured energy data exists in the OpenF1 free tier).",
+        "Treat this as a qualitative indicator only. Harvest = braking + speed-falling intervals; "
+        "Deploy = throttle > 80% + speed > 200 km/h intervals, normalised to lap sample count.",
+    ]
+
+    return _envelope(
+        verdict=verdict,
+        confidence=confidence,
+        expectedGain=None,
+        reasoning=reasoning,
+        facts=[
+            {"label": "Harvest proxy (%% of lap)", "value": f"{harvest_pct:.1f}%"},
+            {"label": "Deploy proxy (%% of lap)", "value": f"{deploy_pct:.1f}%"},
+            {"label": "Net balance (deploy − harvest)", "value": f"{balance:+.1f}pp"},
+            {"label": "Telemetry samples", "value": str(total_samples)},
+            {"label": "Driver laps in race", "value": str(median_lap_count)},
+        ],
+        sampleSize=total_samples,
+        source="modelled",
+        actual={},
+        extra={"harvestPct": harvest_pct, "deployPct": deploy_pct, "balance": balance},
     )

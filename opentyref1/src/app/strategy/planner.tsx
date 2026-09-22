@@ -69,7 +69,8 @@ export default function StrategyPlannerScreen() {
     queryFn: () => fetchRaces({}),
     staleTime: 1000 * 60 * 30,
   });
-  const raceId = race?.raceId ?? recentRaces.data?.items[0]?.raceId ?? null;
+  const firstReplayable = recentRaces.data?.items.find((r) => r.replayable);
+  const raceId = race?.raceId ?? firstReplayable?.raceId ?? null;
 
   const options = useQuery({
     queryKey: ['strategyOptions', raceId],
@@ -388,6 +389,7 @@ export default function StrategyPlannerScreen() {
       <RacePicker
         visible={pickerOpen}
         onClose={() => setPickerOpen(false)}
+        replayableOnly={true}
         onSelect={(r) => {
           setRace(r);
           setDriverId(null);

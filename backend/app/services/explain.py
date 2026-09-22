@@ -34,6 +34,7 @@ from app.models.models import (
     Standing, PitStop, SessionWeather,
 )
 from app.ml import predictor
+from app.services import pitwall as pitwall_service
 from app.services import simulation
 from app.services.analysis import degradation_curves, teammate_gaps, consistency
 from app.services.lap_filters import clean_laps, median_clean_lap, race_session_key
@@ -78,6 +79,37 @@ INTENT_KEYWORDS: dict[str, tuple[str, ...]] = {
         "how does the model", "how do you", "how is this calculated", "methodology",
         "what data", "where does the data", "how accurate", "trained on", "how does it work",
     ),
+    # Pitwall strategy intents — these route to pitwall.py rather than the
+    # statistical renderers above. They need race_id + driver_id + lap from
+    # context; the assistant gracefully asks for them if missing.
+    "pitwall_safety_car": (
+        "safety car", "sc pit", "pit under sc", "pit under vsc", "virtual safety car",
+        "caution pit", "neutralisation", "pit in the window", "sc window",
+    ),
+    "pitwall_flags": (
+        "red flag", "yellow flag", "double yellow", "flag strategy",
+        "free tyre change", "free stop", "red flag tyre",
+    ),
+    "pitwall_weather_call": (
+        "wet crossover", "switch to inter", "full wet", "crossover point",
+        "slick to inter", "inter to slick", "go to wets", "should i pit for inters",
+    ),
+    "pitwall_overtake": (
+        "should i attack", "overtake probability", "overtake chance", "pass rate",
+        "attack the car ahead", "drs opportunity", "drs attack",
+    ),
+    "pitwall_defence": (
+        "defend my position", "car behind threat", "defend against",
+        "protecting position", "how to defend", "hold position against",
+    ),
+    "pitwall_outcome": (
+        "finishing position", "position prediction", "where will i finish",
+        "expected finish", "predicted position", "where do i end up",
+    ),
+    "pitwall_risk": (
+        "risk analysis", "dnf probability", "strategy risk", "risk of retiring",
+        "chance of finishing", "how risky",
+    ),
 }
 
 CAPABILITIES = [
@@ -86,6 +118,11 @@ CAPABILITIES = [
     "Compare two drivers, over a career or within one race",
     "Report degradation, pit stops, fastest laps, pace and conditions for a race",
     "Explain how the lap-time model was trained and how accurate it is",
+    # Pitwall capabilities (require race + driver + lap in context)
+    "Safety car call: should I pit in the SC/VSC window?",
+    "Flag reaction: what does a red or yellow flag mean for tyre strategy?",
+    "Overtake probability: should I attack the car ahead?",
+    "Position prediction: where am I likely to finish from this lap?",
 ]
 
 
@@ -149,6 +186,25 @@ def resolve_drivers(db: OrmSession, question: str, limit: int = 2) -> list[Drive
         seen.add(driver.driver_id)
         ordered.append(driver)
     return ordered[:limit]
+
+
+def resolve_lap(question: str, context: dict) -> int | None:
+    """Lap number from the question text or from context.
+
+    Tries (in order):
+    1. Explicit `lap` key in context (set by the pitwall scrubber).
+    2. "lap N" / "on lap N" in the question text.
+    Falls back to None — callers decide whether that is fatal.
+    """
+    if context.get("lap"):
+        try:
+            return int(context["lap"])
+        except (TypeError, ValueError):
+            pass
+    match = re.search(r"\blap\s*(\d{1,3})\b", question.lower())
+    if match:
+        return int(match.group(1))
+    return None
 
 
 def resolve_race(db: OrmSession, question: str, context: dict) -> Race | None:
@@ -240,6 +296,142 @@ def _unsupported(reason: str, follow_ups: list[str] | None = None) -> dict:
         ],
         grounded=False,
     )
+
+
+def _pitwall_needs(context: dict, intent: str) -> str | None:
+    """Returns a human-readable error string if the context is missing what
+    a pitwall module requires, else None.
+
+    Every pitwall module needs race_id + driver_id + lap. These come from
+    the pitwall scrubber when the user is on a pitwall screen and from the
+    question text otherwise. If any piece is absent, we ask for it instead
+    of crashing.
+    """
+    missing = []
+    if not context.get("raceId"):
+        missing.append("a race (open one from the Races list)")
+    if not context.get("driverId"):
+        missing.append("a driver")
+    if not context.get("lap"):
+        missing.append("a lap number (e.g. \"on lap 35\")")
+    if missing:
+        return f"To answer a {intent.replace('_', ' ')} question I also need: {', '.join(missing)}."
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Pitwall renderers — wrap pitwall_service envelope into the _reply shape
+# ---------------------------------------------------------------------------
+
+def _pitwall_reply(intent: str, result: dict) -> dict:
+    """Convert a pitwall _envelope(...) dict into the assistant _reply shape.
+
+    The pitwall envelope (verdict / confidence / reasoning / facts / actual)
+    is richer than what the assistant usually returns, so we surface the
+    verdict as the headline, the reasoning list as the prose, and keep the
+    facts list as-is (same keys the app already renders).
+    """
+    prose = " ".join(result.get("reasoning", []))
+    confidence = result.get("confidence", 0.0)
+    if confidence:
+        prose += f" (Confidence: {int(confidence * 100)}%.)"
+    actual = result.get("actual", {})
+    if actual:
+        actual_bits = ", ".join(f"{k}: {v}" for k, v in actual.items() if v is not None)
+        if actual_bits:
+            prose += f" What actually happened — {actual_bits}."
+    facts = result.get("facts", [])
+    sample = result.get("sampleSize", 0)
+    if sample:
+        facts = list(facts) + [{"label": "Sample size", "value": str(sample), "highlight": False}]
+    return _reply(
+        intent,
+        f"**{result.get('verdict', '—')}** — {prose}",
+        facts,
+        sources=[f"Pitwall module, {result.get('source', 'derived')}"],
+        follow_ups=[
+            "Should I defend my position?",
+            "What is the safety car call here?",
+            "Position prediction from this lap?",
+        ],
+    )
+
+
+def pitwall_safety_car(db: OrmSession, context: dict) -> dict:
+    """Safety car / VSC pit-window call from pitwall.py."""
+    err = _pitwall_needs(context, "safety car")
+    if err:
+        return _unsupported(err, follow_ups=["What was the best strategy here?"])
+    result = pitwall_service.safety_car_call(
+        db, context["raceId"], context["driverId"], int(context["lap"])
+    )
+    return _pitwall_reply("pitwall_safety_car", result)
+
+
+def pitwall_flags(db: OrmSession, context: dict) -> dict:
+    """Red / yellow flag reaction from pitwall.py."""
+    err = _pitwall_needs(context, "flag")
+    if err:
+        return _unsupported(err, follow_ups=["What was the best strategy here?"])
+    result = pitwall_service.flags_call(
+        db, context["raceId"], context["driverId"], int(context["lap"])
+    )
+    return _pitwall_reply("pitwall_flags", result)
+
+
+def pitwall_weather_call(db: OrmSession, context: dict) -> dict:
+    """Wet/dry crossover recommendation from pitwall.py."""
+    err = _pitwall_needs(context, "weather crossover")
+    if err:
+        return _unsupported(err, follow_ups=["What were the race conditions?"])
+    result = pitwall_service.weather_call(
+        db, context["raceId"], context["driverId"], int(context["lap"])
+    )
+    return _pitwall_reply("pitwall_weather_call", result)
+
+
+def pitwall_overtake(db: OrmSession, context: dict) -> dict:
+    """Overtake attack recommendation from pitwall.py."""
+    err = _pitwall_needs(context, "overtake")
+    if err:
+        return _unsupported(err, follow_ups=["What was the best strategy here?"])
+    result = pitwall_service.overtake_call(
+        db, context["raceId"], context["driverId"], int(context["lap"])
+    )
+    return _pitwall_reply("pitwall_overtake", result)
+
+
+def pitwall_defence(db: OrmSession, context: dict) -> dict:
+    """Defensive position recommendation from pitwall.py."""
+    err = _pitwall_needs(context, "defence")
+    if err:
+        return _unsupported(err, follow_ups=["What was the best strategy here?"])
+    result = pitwall_service.defence_call(
+        db, context["raceId"], context["driverId"], int(context["lap"])
+    )
+    return _pitwall_reply("pitwall_defence", result)
+
+
+def pitwall_outcome(db: OrmSession, context: dict) -> dict:
+    """Position prediction (Monte Carlo) from pitwall.py."""
+    err = _pitwall_needs(context, "position prediction")
+    if err:
+        return _unsupported(err, follow_ups=["What was the best strategy here?"])
+    result = pitwall_service.outcome_call(
+        db, context["raceId"], context["driverId"], int(context["lap"])
+    )
+    return _pitwall_reply("pitwall_outcome", result)
+
+
+def pitwall_risk(db: OrmSession, context: dict) -> dict:
+    """Risk analysis (Monte Carlo) from pitwall.py."""
+    err = _pitwall_needs(context, "risk")
+    if err:
+        return _unsupported(err, follow_ups=["What was the best strategy here?"])
+    result = pitwall_service.risk_call(
+        db, context["raceId"], context["driverId"], int(context["lap"])
+    )
+    return _pitwall_reply("pitwall_risk", result)
 
 
 # ---------------------------------------------------------------------------
@@ -1003,9 +1195,38 @@ def answer(db: OrmSession, question: str, context: dict | None = None) -> dict:
     if len(question) < 3:
         return _unsupported("Ask me something about a race, a driver, or a strategy.")
 
+    # Enrich context with a lap number parsed from the question if not
+    # already supplied (the pitwall scrubber sends it explicitly; a typed
+    # question like "on lap 35" fills it in for the assistant tab).
+    if not context.get("lap"):
+        lap = resolve_lap(question, context)
+        if lap is not None:
+            context = {**context, "lap": lap}
+
     intent, strength = detect_intent(question)
     race = resolve_race(db, question, context)
     drivers = resolve_drivers(db, question)
+
+    # Pitwall intents route directly to pitwall.py — they do not need the
+    # race/driver/lap resolution above (pitwall.py does its own).
+    _PITWALL_INTENTS = {
+        "pitwall_safety_car", "pitwall_flags", "pitwall_weather_call",
+        "pitwall_overtake", "pitwall_defence", "pitwall_outcome", "pitwall_risk",
+    }
+    if intent in _PITWALL_INTENTS:
+        pitwall_routes = {
+            "pitwall_safety_car": lambda: pitwall_safety_car(db, context),
+            "pitwall_flags": lambda: pitwall_flags(db, context),
+            "pitwall_weather_call": lambda: pitwall_weather_call(db, context),
+            "pitwall_overtake": lambda: pitwall_overtake(db, context),
+            "pitwall_defence": lambda: pitwall_defence(db, context),
+            "pitwall_outcome": lambda: pitwall_outcome(db, context),
+            "pitwall_risk": lambda: pitwall_risk(db, context),
+        }
+        result = pitwall_routes[intent]()
+        result["matchedRaceId"] = context.get("raceId")
+        result["matchedDrivers"] = [context["driverId"]] if context.get("driverId") else []
+        return result
 
     # "Compare X and Y" wins over a weaker keyword match elsewhere in the
     # sentence: two named drivers is a much stronger signal than one verb.

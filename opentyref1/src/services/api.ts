@@ -292,11 +292,55 @@ export interface RaceListItem {
   raceName: string;
   circuitName: string | null;
   date: string | null;
-  sessionKey: number;
+  sessionKey: number | null;
+  // False for a race with no ingested laps (pre-2023, or a scheduled-but-
+  // not-yet-run session) — /race/[raceId] needs laps to build a replay, so
+  // these route to the results-only screen instead.
+  replayable: boolean;
 }
 
-export const fetchRaces = async (params?: { season?: number; search?: string }) => {
+export const fetchRaces = async (params?: { season?: number; search?: string; limit?: number; offset?: number }) => {
   const { data } = await apiClient.get<{ items: RaceListItem[] }>('/api/races', { params });
+  return data;
+};
+
+export interface RaceSeason {
+  season: number;
+  raceCount: number;
+  replayable: boolean;
+}
+
+export const fetchRaceSeasons = async (): Promise<{ items: RaceSeason[] }> => {
+  const { data } = await apiClient.get<{ items: RaceSeason[] }>('/api/races/seasons');
+  return data;
+};
+
+export interface RaceResultsClassificationRow {
+  position: number | null;
+  driverId: string;
+  code: string | null;
+  name: string;
+  team: string;
+  teamColour: string;
+  grid: number | null;
+  laps: number | null;
+  points: number | null;
+  status: string | null;
+  qualifyingPosition: number | null;
+}
+
+export interface RaceResultsDetail {
+  raceId: string;
+  raceName: string;
+  circuitName: string | null;
+  season: number;
+  date: string | null;
+  classification: RaceResultsClassificationRow[];
+  upcoming?: boolean;
+}
+
+export const fetchRaceResults = async (raceId: string): Promise<RaceResultsDetail> => {
+  const { data } = await apiClient.get<RaceResultsDetail>(`/api/races/${raceId}/results`);
   return data;
 };
 
@@ -459,6 +503,50 @@ export const fetchUpcomingRaces = async (limit = 5): Promise<{ items: UpcomingRa
   const { data } = await apiClient.get<{ items: UpcomingRace[] }>('/api/races/upcoming', {
     params: { limit },
   });
+  return data;
+};
+
+// ---------------------------------------------------------------------------
+// Live feed — one call for the Live tab: featured session (whatever state
+// it's in), the last completed session, and what's coming up next.
+// ---------------------------------------------------------------------------
+
+export type LiveSessionState = 'scheduled' | 'running' | 'awaiting_data' | 'completed';
+
+export interface StartingGridEntry {
+  grid: number;
+  driverId: string;
+  name: string | null;
+  code: string | null;
+  team: string | null;
+  teamColour: string;
+  headshotUrl: string | null;
+}
+
+export interface FeaturedSession {
+  sessionKey: number;
+  state: LiveSessionState;
+  raceId: string | null;
+  raceName: string | null;
+  sessionName: string | null;
+  dateStart: string | null;
+  dateEnd: string | null;
+  circuit: string | null;
+  location: string | null;
+  country: string | null;
+  startingGrid: StartingGridEntry[] | null;
+  leaderboard: LeaderboardEntry[] | null;
+  track: SessionTrack | null;
+}
+
+export interface LiveFeed {
+  featured: FeaturedSession | null;
+  lastCompleted: SessionLive | null;
+  upcoming: { items: UpcomingRace[] };
+}
+
+export const fetchLiveFeed = async (): Promise<LiveFeed> => {
+  const { data } = await apiClient.get<LiveFeed>('/api/live/feed');
   return data;
 };
 
@@ -874,6 +962,23 @@ export const fetchRiskCall = async (raceId: string, driverId: string, lap: numbe
   return data;
 };
 
+export interface ErsResponse extends PitwallResponse {
+  /** Fraction of lap samples classified as braking-harvest intervals (0-100). */
+  harvestPct: number;
+  /** Fraction of lap samples classified as high-throttle deploy intervals (0-100). */
+  deployPct: number;
+  /** Net balance: deploy - harvest (positive = deploying above neutral). */
+  balance: number;
+}
+
+export const fetchErsCall = async (raceId: string, driverId: string, lap: number): Promise<ErsResponse> => {
+  const { data } = await apiClient.get<ErsResponse>(`/api/strategy/ers/${raceId}`, {
+    params: { driver_id: driverId, lap },
+    timeout: 20000,
+  });
+  return data;
+};
+
 // ---------------------------------------------------------------------------
 // Assistant (Phase 4)
 // ---------------------------------------------------------------------------
@@ -898,6 +1003,7 @@ export interface AssistantAnswer {
 export interface AssistantContext {
   raceId?: string;
   driverId?: string;
+  lap?: number;
   stints?: StintPlan[];
   pitLossSeconds?: number;
 }
@@ -916,7 +1022,7 @@ export const askAssistant = async (
 
 export interface AssistantCapabilities {
   capabilities: string[];
-  quickPrompts: { label: string; question: string; needs: 'stints' | 'race' | null }[];
+  quickPrompts: { label: string; question: string; needs: 'stints' | 'race' | 'pitwall' | null }[];
 }
 
 export const fetchAssistantCapabilities = async (): Promise<AssistantCapabilities> => {

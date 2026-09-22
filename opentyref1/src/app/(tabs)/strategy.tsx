@@ -8,7 +8,7 @@ import { MenuButton } from '../../components/menu-button';
 
 type PitwallType = {
   href: string;
-  emoji: string;
+  icon: keyof typeof Ionicons.glyphMap;
   title: string;
   description: string;
 };
@@ -19,51 +19,57 @@ type PitwallType = {
 const TYPES: PitwallType[] = [
   {
     href: '/strategy/planner',
-    emoji: '🧮',
+    icon: 'calculator-outline',
     title: 'Stint Planner',
     description: 'Build a tyre strategy and simulate it against the real race',
   },
   {
     href: '/strategy/safety-car',
-    emoji: '🚨',
+    icon: 'car-sport-outline',
     title: 'Safety Car Strategy',
     description: 'Whether to pit during SC/VSC and the expected position gain',
   },
   {
     href: '/strategy/flags',
-    emoji: '🟡',
+    icon: 'flag-outline',
     title: 'Red/Yellow Flag Strategy',
     description: 'React to incidents and immediate strategic changes',
   },
   {
     href: '/strategy/weather',
-    emoji: '🌧️',
+    icon: 'rainy-outline',
     title: 'Weather Strategy',
     description: 'The Inter/Wet crossover point and current weather impact',
   },
   {
     href: '/strategy/overtake',
-    emoji: '🏁',
+    icon: 'speedometer-outline',
     title: 'Overtake Strategy',
     description: 'DRS opportunity and an attack recommendation',
   },
   {
     href: '/strategy/defence',
-    emoji: '🛡️',
+    icon: 'shield-checkmark-outline',
     title: 'Defensive Strategy',
     description: 'How to protect position from the cars behind',
   },
   {
     href: '/strategy/outcome',
-    emoji: '🧭',
+    icon: 'navigate-outline',
     title: 'Position Prediction',
     description: 'Predicted finishing position from this point in the race',
   },
   {
     href: '/strategy/risk',
-    emoji: '⚠️',
+    icon: 'alert-circle-outline',
     title: 'Risk Analysis',
     description: 'Probability of the current strategy succeeding or failing',
+  },
+  {
+    href: '/strategy/ers',
+    icon: 'flash-outline',
+    title: 'ERS Management',
+    description: 'Harvest/deploy balance estimated from telemetry (modelled, not measured)',
   },
 ];
 
@@ -89,7 +95,9 @@ export default function StrategyScreen() {
               onPress={() => router.push(t.href as any)}
               style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
             >
-              <Text style={styles.cardEmoji}>{t.emoji}</Text>
+              <View style={styles.cardIconBox}>
+                <Ionicons name={t.icon} size={20} color={OpenTyreF1Theme.colors.accent} />
+              </View>
               <Text style={styles.cardTitle}>{t.title}</Text>
               <Text style={styles.cardDescription}>{t.description}</Text>
               <View style={styles.cardFooter}>
@@ -134,7 +142,17 @@ const styles = StyleSheet.create({
     minHeight: 148,
   },
   cardPressed: { opacity: 0.7, borderColor: OpenTyreF1Theme.colors.hairlineStrong },
-  cardEmoji: { fontSize: 26, marginBottom: 8 },
+  cardIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: OpenTyreF1Theme.borderRadius.md,
+    backgroundColor: OpenTyreF1Theme.colors.surfaceSunken,
+    borderWidth: 1,
+    borderColor: OpenTyreF1Theme.colors.hairline,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10,
+  },
   cardTitle: {
     fontFamily: OpenTyreF1Theme.fonts.bodySemiBold,
     fontSize: 14,
