@@ -196,7 +196,7 @@ curl https://opentyreapi.onrender.com/api/sessions/latest
 1. Render dashboard → your backend service → **Environment** tab.
 2. Add or edit `DATABASE_URL`, value:
    ```
-   postgresql://postgres.ycahkctebtuglxadtfkj:REDACTED@aws-0-ap-south-1.pooler.supabase.com:5432/postgres
+   postgresql://postgres.your-project:your-password@aws-0-your-region.pooler.supabase.com:5432/postgres
    ```
    (Same string as `backend/.env` locally — password already URL-encoded,
    `@` → `%40`.)
