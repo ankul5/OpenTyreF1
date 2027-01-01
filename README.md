@@ -1,200 +1,117 @@
-<div align="center">
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.svg">
+    <img alt="OpenTyreF1: F1 telemetry, race replay and pit-strategy simulation on a phone" src="docs/images/banner-light.svg" width="100%">
+  </picture>
+</p>
 
-# 🏎️ OpenTyreF1
+<p align="center">
+  Most F1 apps show you results. This one lets you ask <b>"what if they had pitted five laps earlier?"</b> and answers with a model trained on 40,012 real race laps.
+</p>
 
-**Formula 1 telemetry, race replay and pit-strategy simulation — on your phone.**
+<p align="center">
+  <a href="opentyref1"><img alt="app: Expo 57" src="https://img.shields.io/badge/app-Expo%2057-e10600?style=flat-square&labelColor=15171a&logo=expo&logoColor=white"></a>
+  <a href="backend"><img alt="backend: FastAPI" src="https://img.shields.io/badge/backend-FastAPI-e10600?style=flat-square&labelColor=15171a&logo=fastapi&logoColor=white"></a>
+  <a href="#the-tyre-model"><img alt="model: XGBoost" src="https://img.shields.io/badge/model-XGBoost-e10600?style=flat-square&labelColor=15171a"></a>
+  <img alt="platform: Android | iOS" src="https://img.shields.io/badge/platform-Android%20%7C%20iOS-e10600?style=flat-square&labelColor=15171a&logo=react&logoColor=white">
+  <a href="LICENSE"><img alt="license: MIT" src="https://img.shields.io/badge/license-MIT-e10600?style=flat-square&labelColor=15171a"></a>
+</p>
 
-Plan a stint strategy, run it against what actually happened, and get an answer
-grounded in 164,000 rows of real F1 data instead of generated prose.
+<p align="center">
+  <a href="#features"><b>Features</b></a> &nbsp;·&nbsp;
+  <a href="#screenshots"><b>Screenshots</b></a> &nbsp;·&nbsp;
+  <a href="#the-tyre-model"><b>Tyre model</b></a> &nbsp;·&nbsp;
+  <a href="#how-it-works"><b>How it works</b></a> &nbsp;·&nbsp;
+  <a href="#quick-start"><b>Setup</b></a>
+</p>
 
-[![Backend](https://img.shields.io/badge/backend-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![Mobile](https://img.shields.io/badge/mobile-Expo%20SDK%2054-000020?logo=expo&logoColor=white)](https://expo.dev/)
-[![React Native](https://img.shields.io/badge/React%20Native-0.81-61DAFB?logo=react&logoColor=black)](https://reactnative.dev/)
-[![Model](https://img.shields.io/badge/XGBoost-MAE%200.89s-FF6600)](#-the-tyre-model)
-[![Data](https://img.shields.io/badge/data-164k%20rows-blue)](DATASETS.md)
-[![Platform](https://img.shields.io/badge/platform-Android%20%7C%20iOS-lightgrey)](#-building-the-app)
+<p align="center">
+  <img src="docs/images/01-live-drivers.jpeg" width="30%" alt="Timing tower of the latest session">
+  <img src="docs/images/10-strategy-stint-planner.jpeg" width="30%" alt="Pit strategy planner">
+  <img src="docs/images/08-race-telemetry-compare.jpeg" width="30%" alt="Telemetry of two drivers compared">
+</p>
 
-<img src="docs/images/01-live-drivers.jpeg" width="240" alt="Live race screen">
-<img src="docs/images/10-strategy-stint-planner.jpeg" width="240" alt="Strategy planner">
-<img src="docs/images/08-race-telemetry-compare.jpeg" width="240" alt="Telemetry comparison">
+## Features
 
-</div>
-
----
-
-## What it does
-
-Most F1 apps show you results. OpenTyreF1 lets you ask *what if* — and answers with
-a model trained on real lap data, held out by whole races so the score can't be
-inflated by leakage.
-
-| | |
+| Feature | What you can do |
 |---|---|
-| 🔴 **Live & latest** | Timing tower, podium, fastest lap, winning strategy and conditions for the most recent session |
-| 🗺️ **Circuit dossier** | Track traced from real telemetry coordinates, live conditions, lap record, and the last three winners here |
-| 👤 **Driver stats** | Career wins/podiums/poles/titles, season-by-season breakdown, race-by-race results, full team history |
-| 🎬 **Race replay** | Lap-by-lap position playback against the real field |
-| 📊 **Pace & analysis** | Position charts, fuel-corrected tyre degradation per stint, teammate gaps, race pace |
-| 📈 **Telemetry** | Speed, throttle, brake and DRS traces for any two drivers, aligned by lap progress |
-| 🧪 **Strategy simulator** | Build a stint plan, run it against the driver's actual race, see exactly where the time goes |
-| 🤖 **Assistant** | Ask about a race, a driver or your own strategy — every answer built from the database and simulator, never invented |
+| **Strategy simulator** | Plan your own stints, run them against a driver's real race and see where the time goes |
+| **Telemetry** | Speed, throttle, brake and DRS for any two drivers |
+| **Race replay** | Positions lap by lap |
+| **Race analysis** | Tyre wear for each stint, teammate gaps and race pace |
+| **Latest session** | Timing tower, podium, fastest lap and weather |
+| **Circuits and drivers** | Track maps drawn from real telemetry, lap records and career stats |
+| **Assistant** | Answers built from the database and the simulator, never made up |
 
----
+## Screenshots
 
-## 📸 Screenshots
+| Track conditions | Race pace | Tyre wear |
+|:-:|:-:|:-:|
+| <img src="docs/images/02-live-track-conditions.jpeg" width="240" alt="Track map and conditions"> | <img src="docs/images/07-race-pace.jpeg" width="240" alt="Race pace chart"> | <img src="docs/images/09-race-analysis-degradation.jpeg" width="240" alt="Tyre degradation analysis"> |
 
-### Live — drivers and track
+<details>
+<summary><b>More screens</b></summary>
+<br>
 
-The circuit sits behind a segmented switch next to the timing tower, so it's one tap
-away rather than buried below twenty rows.
+| Simulation result | Assistant | Drivers |
+|:-:|:-:|:-:|
+| <img src="docs/images/11-strategy-simulation-result.jpeg" width="240" alt="Strategy simulation result"> | <img src="docs/images/12-assistant.jpeg" width="240" alt="Assistant chat"> | <img src="docs/images/04-drivers-list.jpeg" width="240" alt="Drivers list"> |
 
-<div align="center">
-<img src="docs/images/01-live-drivers.jpeg" width="240" alt="Live timing tower">
-<img src="docs/images/02-live-track-conditions.jpeg" width="240" alt="Track map and conditions">
-<img src="docs/images/03-live-track-winners-upcoming.jpeg" width="240" alt="Recent winners and upcoming races">
-</div>
+| Races | Team filter | Past winners |
+|:-:|:-:|:-:|
+| <img src="docs/images/06-races-list.jpeg" width="240" alt="Races list"> | <img src="docs/images/05-drivers-list-team-filter.jpeg" width="240" alt="Drivers filtered by team"> | <img src="docs/images/03-live-track-winners-upcoming.jpeg" width="240" alt="Recent winners and upcoming races"> |
 
-### Drivers
+</details>
 
-<div align="center">
-<img src="docs/images/04-drivers-list.jpeg" width="240" alt="Drivers list">
-<img src="docs/images/05-drivers-list-team-filter.jpeg" width="240" alt="Drivers filtered by team">
-<img src="docs/images/06-races-list.jpeg" width="240" alt="Races list">
-</div>
+## The tyre model
 
-### Race analysis
+An XGBoost model predicts lap time from the tyre compound, circuit, driver, tyre age, lap number and track temperature.
 
-<div align="center">
-<img src="docs/images/07-race-pace.jpeg" width="240" alt="Race pace and position chart">
-<img src="docs/images/08-race-telemetry-compare.jpeg" width="240" alt="Telemetry comparison">
-<img src="docs/images/09-race-analysis-degradation.jpeg" width="240" alt="Tyre degradation analysis">
-</div>
-
-### Strategy and assistant
-
-<div align="center">
-<img src="docs/images/10-strategy-stint-planner.jpeg" width="240" alt="Stint planner">
-<img src="docs/images/11-strategy-simulation-result.jpeg" width="240" alt="Simulation result">
-<img src="docs/images/12-assistant.jpeg" width="240" alt="Assistant">
-</div>
-
----
-
-## 📊 The data
-
-**→ [`DATASETS.md`](DATASETS.md)** — every source, schema, licence and coverage figure.
-**→ [`data/csv/`](data/csv/)** — a CSV export of all 15 tables, browsable in the GitHub
-web UI with no clone and no setup.
-
-| | |
-|---|---:|
-| Seasons | **2002 – 2026** |
-| Races | **492** |
-| Lap-level records | **100,393** |
-| Sessions (Race + Sprint) | **105** across 24 circuits |
-| Total rows | **164,134** across 15 tables |
-
-Built from three public sources — [Jolpica-F1/Ergast](https://api.jolpi.ca/ergast/f1)
-for historical results, [OpenF1](https://openf1.org) for lap timing, stints, pit stops
-and weather, and [FastF1](https://github.com/theOehrly/Fast-F1) as a verification path.
-Car telemetry and track coordinates are fetched on demand through a TTL cache rather
-than bulk-stored — a single race is millions of rows.
-
-**The database ships with the repo**, so a fresh clone runs immediately with no
-ingestion step.
-
----
-
-## 🧠 The tyre model
-
-An XGBoost regressor predicting lap time from compound, circuit, driver, tyre life,
-lap number and track temperature. Trained on **40,012 clean race laps**.
-
-| Model | MAE | RMSE | R² |
+| Model | Average error (MAE) | RMSE | R² |
 |---|---:|---:|---:|
-| **XGBoost (shipped)** | **0.893 s** | **1.205 s** | **0.978** |
-| Baseline: race median lap | 1.163 s | 1.494 s | 0.965 |
-| Baseline: driver × circuit median | 4.096 s | 5.420 s | 0.545 |
+| **XGBoost, used in the app** | **0.893 s** | **1.205 s** | **0.978** |
+| Median lap of the race | 1.163 s | 1.494 s | 0.965 |
+| Median of driver and circuit | 4.096 s | 5.420 s | 0.545 |
 
-Four decisions keep it honest:
+It beats the best simple guess by 0.27 seconds a lap. Three choices keep that number honest:
 
-1. **Whole races are held out**, never random laps — otherwise the model scores itself
-   on laps from a race it already memorised.
-2. **Clean laps come from one shared filter**, so the model, the published pace numbers
-   and the analytics all agree on what a representative lap is. Training on raw laps
-   teaches pit stops and safety cars instead of tyre behaviour.
-3. **Sprints are excluded.** A Sprint shares its parent race ID but runs a far lighter
-   fuel load; mixing them teaches a fuel effect that doesn't exist.
-4. **Weather is an as-of join**, not a column — each lap takes the most recent reading
-   at or before its start.
+- **Whole races are held out for testing**, so the model is never scored on a race it has seen.
+- **Pit stops and safety-car laps are removed** by one filter that the whole app shares.
+- **Sprint races are left out**, because the cars carry much less fuel.
 
-It beats the strongest naive baseline by 0.27 s MAE. Full metrics and feature
-importance: [`backend/app/ml/artifacts/metrics.json`](backend/app/ml/artifacts/metrics.json).
+All the numbers are in [`metrics.json`](backend/app/ml/artifacts/metrics.json).
 
----
+## How it works
 
-## 🏗️ Architecture
-
-```
-┌─────────────────────────────┐         ┌──────────────────────────────┐
-│   Expo / React Native app   │  HTTPS  │      FastAPI backend         │
-│                             │ ──────► │                              │
-│  Live · Drivers · Strategy  │         │  22 REST endpoints           │
-│  Race replay · Assistant    │ ◄────── │  XGBoost tyre model          │
-└─────────────────────────────┘  JSON   │  Strategy simulator          │
-                                        │  Grounded answer engine      │
-                                        └──────────────┬───────────────┘
-                                                       │
-                                    ┌──────────────────┴──────────────────┐
-                                    │                                     │
-                            ┌───────▼────────┐                  ┌─────────▼─────────┐
-                            │ SQLite (20 MB) │                  │  OpenF1 live API  │
-                            │ 164k rows      │                  │  car_data +       │
-                            │ ships in repo  │                  │  location, cached │
-                            └────────────────┘                  └───────────────────┘
+```mermaid
+flowchart LR
+  J["Jolpica and OpenF1<br/>public F1 data"] --> I["Import scripts"]
+  I --> D[("SQLite<br/>included in the repo")]
+  D --> T["Tyre model"]
+  D --> B["FastAPI backend"]
+  T --> B
+  O["OpenF1<br/>car data on demand"] --> B
+  B <--> A["Mobile app"]
 ```
 
-The phone never calls OpenF1 directly — that would blow the 3 req/s free-tier limit.
+The database comes with the repo, so the backend works right after you clone it. It holds **237,308 rows** in 15 tables: 492 races from 2002 to 2026, and 167,086 laps. [DATASETS.md](DATASETS.md) lists every source and its license.
 
-```
-backend/
-├── app/
-│   ├── ingestion/      Jolpica, OpenF1 and FastF1 ingestion
-│   ├── routers/        health · drivers · races · sessions · telemetry · strategy · ai
-│   ├── services/       lap filters · analysis · simulation · answer engine · OpenF1 cache
-│   ├── ml/             dataset builder · trainer · predictor · artifacts
-│   └── models/         SQLAlchemy schema (15 tables)
-└── opentyref1.db       the shipped dataset
+## Quick start
 
-opentyref1/
-├── src/app/            expo-router screens: (tabs), race/[raceId], driver/[driverId]
-├── src/components/     charts, replay player, track panel, UI primitives
-└── src/services/api.ts typed API client
-
-data/csv/               CSV export of every table
-docs/                   PRD and screenshots
-scripts/                dataset export tooling
-```
-
----
-
-## 🚀 Quick start
-
-### Backend
+**Backend**
 
 ```bash
-cd backend
+git clone https://github.com/ankul5/OpenTyreF1.git
+cd OpenTyreF1/backend
 python -m venv venv
-venv/Scripts/activate          # Windows;  source venv/bin/activate on macOS/Linux
+venv\Scripts\activate        # macOS and Linux: source venv/bin/activate
 pip install -r requirements.txt
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-Swagger UI at <http://localhost:8000/docs>, health at `/api/health`.
+The API docs open at <http://localhost:8000/docs>.
 
-Use `--host 0.0.0.0`, not `127.0.0.1`, or your phone can't reach it.
-
-### Mobile app
+**App**
 
 ```bash
 cd opentyref1
@@ -202,82 +119,56 @@ npm install
 npx expo start
 ```
 
-Scan the QR code with Expo Go. The app derives the backend address from the Metro
-host it connected on, so it follows your machine's LAN IP automatically — no
-hardcoded address to update when the router reassigns one.
+The app uses the address in `opentyref1/.env`. To use your own backend, comment out that line, and the app will find your computer on the same Wi-Fi.
 
-To point at a deployed backend, set `EXPO_PUBLIC_API_URL` in `opentyref1/.env`. A
-non-LAN URL always wins, including in development.
-
-### Rebuilding the dataset
-
-Optional — the database ships with the repo.
-
-```bash
-cd backend
-python -m app.ingestion.fetch_jolpica     # historical results, 2002-2026 (~20 min)
-python -m app.ingestion.fetch_openf1      # lap-level data, 2023-2026 (~10 min)
-python -m app.ml.train_tyre_model         # retrain
-python ../scripts/export_datasets.py      # refresh data/csv/
-```
-
----
-
-## ☁️ Deploying the backend
-
-Docker config is included. The dataset is baked into the image, so there is no
-database service to provision and no ingestion run on deploy.
+<details>
+<summary><b>Run the backend with Docker</b></summary>
 
 ```bash
 docker build -t opentyref1-api backend
 docker run -p 8000:8000 opentyref1-api
 ```
 
-Any Docker host works — Render, Railway, Fly.io, a VPS. Point the platform at
-`backend/Dockerfile` with `backend/` as the build context, and set the health check
-to `/api/health`. The container reads `$PORT`, so managed hosts that inject one work
-unchanged.
+The health check is `/api/health`, and the container reads `PORT`.
 
-`requirements-serve.txt` drops `fastf1` (and with it matplotlib, scipy and rapidfuzz),
-which is only used by the ingestion scripts and never on the request path — that cuts
-the image build from minutes to seconds. The service measures ~204 MB RSS with the
-model loaded, so it fits a 512 MB free tier.
+</details>
 
----
-
-## 📱 Building the app
+<details>
+<summary><b>Build the app</b></summary>
 
 ```bash
 cd opentyref1
-npx eas-cli login
-npx eas-cli init
-
-npx eas-cli build --platform android --profile preview   # installable .apk
-npx eas-cli build --platform ios     --profile preview   # iOS simulator build
+npx eas-cli build --platform android --profile preview   # installable APK
 ```
 
-Profiles live in [`eas.json`](opentyref1/eas.json). `production` produces a Play Store
-`.aab`; `production-apk` a directly installable release APK.
+</details>
 
-> **iOS on a physical device** requires a paid Apple Developer account — Apple has no
-> free path to signing for real hardware. Without one, Expo Go is the practical route.
+<details>
+<summary><b>Rebuild the data and the model</b></summary>
 
----
+```bash
+cd backend
+python -m app.ingestion.fetch_jolpica   # results since 2002
+python -m app.ingestion.fetch_openf1    # laps since 2023
+python -m app.ml.train_tyre_model
+python ../scripts/export_datasets.py    # refresh data/csv
+```
 
-## 🛠️ Tech stack
+</details>
 
-**Backend** — FastAPI · SQLAlchemy · SQLite · XGBoost · scikit-learn · pandas · FastF1
-**Mobile** — Expo SDK 54 · React Native 0.81 · expo-router · TanStack Query · Reanimated · react-native-svg
-**Data** — Jolpica-F1/Ergast · OpenF1 · FastF1
+## Project structure
 
----
+| Folder | Contents |
+|---|---|
+| [`opentyref1/`](opentyref1) | Mobile app: Expo Router and TypeScript |
+| [`backend/`](backend) | API, simulator, tyre model and database |
+| [`data/csv/`](data/csv) | An earlier export of the tables as CSV files |
+| [`newinfo/`](newinfo) | Guides to the workflow and algorithms |
 
-## 📄 Licence & attribution
+## Credits
 
-Released under the [MIT Licence](LICENSE).
+Data from [Jolpica-F1](https://api.jolpi.ca/ergast/f1), [OpenF1](https://openf1.org) and [FastF1](https://github.com/theOehrly/Fast-F1).
 
-Data courtesy of [Jolpica-F1](https://api.jolpi.ca/ergast/f1), [OpenF1](https://openf1.org)
-and [FastF1](https://github.com/theOehrly/Fast-F1).
+This is an unofficial project with no connection to Formula 1, the FIA or any team. F1, FORMULA ONE and related marks are trademarks of Formula One Licensing B.V.
 
-This project is unofficial and unaffiliated with Formula 1, the FIA, or any team.
-F1, FORMULA ONE and related marks are trademarks of Formula One Licensing B.V.
+Released under the [MIT License](LICENSE).
