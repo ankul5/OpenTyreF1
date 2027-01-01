@@ -40,3 +40,12 @@ Thumbs.db
 # Machine-local Claude Code settings (shared settings.json stays tracked)
 .claude/settings.local.json
 **/.claude/settings.local.json
+
+# Papers and theses stay outside the repo
+/research_paper/
+/thesis/
+/paper_assets/
+*.doc
+*.docx
+*[Tt]hesis*.pdf
+*[Pp]aper*.pdf
